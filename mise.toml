@@ -1,0 +1,25 @@
+[tools]
+neovim = "nightly"
+stylua = "latest"
+"aqua:LuaLS/lua-language-server" = "latest"
+lefthook = "latest"
+
+[tasks.test]
+description = "Unit, adapter e2e (gdb, lldb-dap, debugpy), MCP and tmux UI tests; args filter by spec or test name"
+# the nix dev shell provides gcc, gdb, lldb-dap, python3 with debugpy and tmux
+run = "nix develop -c nvim --clean --headless -l tests/run.lua"
+
+[tasks.fmt]
+description = "Format Lua with stylua"
+run = "stylua lua plugin tests"
+
+[tasks.lint]
+description = "stylua --check and lua-language-server diagnostics"
+run = [
+  "stylua --check lua plugin tests",
+  "VIMRUNTIME=$(nvim --clean --headless -c 'lua io.write(vim.env.VIMRUNTIME)' -c q) lua-language-server --check . --checklevel=Warning --check_format=pretty",
+]
+
+[tasks.deps]
+description = "Install mise tools and git hooks"
+run = ["mise install", "lefthook install"]

@@ -1,0 +1,163 @@
+*dbg.txt*  Debugger for Neovim that agents can drive
+
+==============================================================================
+CONTENTS                                                        *dbg-contents*
+
+  1. Setup ............................................ |dbg-setup|
+  2. Editor ........................................... |dbg-editor|
+  3. Commands ......................................... |dbg-commands|
+  4. CLI .............................................. |dbg-cli|
+  5. MCP .............................................. |dbg-mcp|
+  6. Configuration .................................... |dbg-config|
+  7. Highlights ....................................... |dbg-highlights|
+
+==============================================================================
+1. SETUP                                                           *dbg-setup*
+
+>lua
+    require("dbg").setup({ languages = { "python", "c" } })
+<
+Adapters: debugpy for Python, gdb 14+ (Linux) or lldb-dap (macOS) for C.
+When an adapter is missing it is installed on first use through mise or nix
+(see |dbg-config| install), or with |:Dbg| install. Lookup order:
+  1. `adapters.<name>.command` from the config
+  2. the executable on $PATH (mise shims are resolved with `mise which`)
+  3. installs recorded in stdpath("data")/dbg/installs.json
+
+|:checkhealth| dbg and `:Dbg doctor` show what each language resolved to.
+
+==============================================================================
+2. EDITOR                                                         *dbg-editor*
+
+Default keys (already-mapped keys are left alone; see |dbg-config| keys):
+
+  <F5>  <leader>dc    continue, or start the current file
+  <S-F5> <leader>dx   stop
+  <F9>  <leader>db    toggle breakpoint
+        <leader>dB    conditional breakpoint
+  <F10> <leader>dn    step over
+  <F11> <leader>di    step in
+  <S-F11> <leader>do  step out
+        <leader>dC    run to cursor
+        <leader>de    evaluate word / visual selection in a float
+        <leader>dk    same as <leader>de
+        <leader>dl    toggle the console
+        <leader>dp    probe the current line
+
+Signs: ● breakpoint, ◆ set by an agent, ◐ conditional, ◇ logpoint,
+◎ probe, ○ rejected by the adapter, ▶ current line. Notes appear at the end
+of the line. Breakpoints follow edits and are saved per working directory.
+
+When the program stops, the editor shows the stop location without leaving
+the window you are in (ui.follow). Values of the variables used on each
+visible line appear at its end (ui.inline_values).
+
+                                                                 *dbg-console*
+The console (dbg://console) shows program output, every command an agent
+or the CLI ran, and agent eval results. Typing an expression at the
+"dbg> " prompt evaluates it in the selected frame. ":cmd" runs ":Dbg cmd".
+
+                                                                  *dbg-probes*
+A probe is a logpoint that records expressions each time a line runs,
+without stopping. Its hits show as a table in snapshots, in the exit report
+and in `:Dbg probes`. A probe removes itself after --max hits (default 100).
+
+==============================================================================
+3. COMMANDS                                                     *dbg-commands*
+
+                                                                        *:Dbg*
+:Dbg {command} [args]   Run a dbg command. Same commands and flags as the
+                        CLI; `:Dbg help` lists them, `:Dbg help {command}`
+                        shows options. Control commands return immediately
+                        in the editor; the stop shows up in the buffer.
+
+  status       session state and counts
+  run [TARGET] [--build CMD] [-- ARGS]   start (no TARGET: last program)
+  attach --pid N | --port N              attach to a process / debugpy
+  break LOCATION [--if E] [--hit N] [--log MSG] [--note TEXT]
+  toggle [FILE:LINE]   clear ...   breakpoints
+  continue   step [over|in|out] [--count N]   until FILE:LINE   pause
+  wait   stop   snapshot
+  eval EXPR   vars [REF|NAME]   set NAME VALUE
+  stack   frame N   threads [--select ID]
+  watch [EXPR] [--remove]   output [--all]
+  probe LOCATION EXPRS... [--max N] [--note TEXT]   probes [--clear]
+  exceptions [FILTER...|none]
+  doctor   install [LANG...]
+
+Editor only: `:Dbg console`, `:Dbg log` (opens the trace log).
+
+==============================================================================
+4. CLI                                                               *dbg-cli*
+
+bin/dbg runs `nvim --clean --headless -l` and forwards one command to a
+Neovim running dbg. Server choice:
+  1. --server ADDR or $DBG_SERVER
+  2. $NVIM (inside a |:terminal|)
+  3. the running Neovim whose working directory matches best
+  4. otherwise a headless Neovim at stdpath("run")/dbg-<hash>.sock, which
+     exits after headless.idle_exit seconds idle
+
+Flags before the command: --server ADDR, --json, --by NAME (author label,
+default "agent"), --timeout SECONDS.
+
+run, continue, step and until wait for the next stop and print a snapshot:
+the location and a source excerpt, the stack, locals, watches, new probe
+hits and program output since the last report.
+
+==============================================================================
+5. MCP                                                               *dbg-mcp*
+
+`dbg mcp` serves the commands as MCP tools over stdio. For Claude Code:
+>sh
+    claude mcp add dbg -- /path/to/debug.nvim/bin/dbg mcp
+<
+The client name from the MCP handshake labels the agent's actions.
+`install` and `toggle` are not exposed. With agent.allow = "propose",
+agents may only add breakpoints and probes and read state.
+
+==============================================================================
+6. CONFIGURATION                                                  *dbg-config*
+
+Defaults:
+>lua
+    {
+      languages = { "python", "c" },
+      auto_install = true,
+      install = { backends = { "mise", "nix" } },
+      python = {
+        adapter = "debugpy",
+        interpreter = nil,  -- $VIRTUAL_ENV, .venv/venv near the file, python3
+        just_my_code = true,
+        env = {},
+        exceptions = nil,   -- adapter defaults (uncaught)
+      },
+      c = {
+        adapter = "gdb",    -- "lldb-dap" on macOS
+        build = nil,        -- shell command run before each launch
+        exceptions = nil,
+      },
+      adapters = {},        -- { gdb = { command = { ... }, env = { ... } } }
+      ui = { follow = true, inline_values = true, notes = true },
+      icons = { breakpoint = "●", agent = "◆", condition = "◐", log = "◇",
+                probe = "◎", rejected = "○", pc = "▶" },
+      agent = { allow = "full", notify = true },
+      keys = { ... },       -- lhs -> action name; false disables
+      snapshot = { context = 3, frames = 8, max_vars = 25,
+                   max_value = 120, output_lines = 20 },
+      timeout = 30,         -- seconds run/continue/step wait for a stop
+      persist = true,
+      headless = { idle_exit = 1800 },
+    }
+<
+Lists replace the default; tables merge.
+
+==============================================================================
+7. HIGHLIGHTS                                                 *dbg-highlights*
+
+DbgBreakpoint DbgBreakpointAgent DbgBreakpointRejected DbgLogpoint DbgProbe
+DbgNote DbgCurrentLine DbgCurrentSign DbgInlineValue DbgInlineChanged
+
+All are defined with |:hi-default| links and can be overridden.
+
+ vim:tw=78:ts=8:ft=help:norl:

@@ -1,0 +1,10 @@
+#!/bin/sh
+# dbg: command-line and MCP client for dbg.nvim. Runs the bundled Lua client under nvim -l.
+self=$0
+if command -v readlink >/dev/null 2>&1; then
+    resolved=$(readlink -f "$0" 2>/dev/null) && self=$resolved
+fi
+root=$(cd "$(dirname "$self")/.." && pwd)
+nvim_bin=$DBG_NVIM
+[ -n "$nvim_bin" ] || nvim_bin=nvim
+exec "$nvim_bin" --clean --headless -l "$root/lua/dbg/cli/main.lua" "$@"

@@ -1,0 +1,5 @@
+pre-commit:
+  jobs:
+    - name: lint
+      glob: "*.lua"
+      run: mise run lint
